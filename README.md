@@ -8,19 +8,27 @@ Check each claim in a customer support answer against a supplied policy. The che
 python3 main.py --demo
 ```
 
-The examples cover a correct paraphrase, invented repair benefits and a bike rental answer that mixes three kinds of claims. The last one shows why a verdict for the whole sentence can be misleading.
+The demo uses three fictional customer conversations about returning shoes, a missing parcel and a repair booking. Each shows the customer’s question, the policy and the AI reply. The question provides context. Only the policy counts as evidence.
+
+### Example · Booking a washing machine repair
+
+**Customer**
+
+> My washing machine is leaking and I'm only home on Sundays. Can I pick a time slot? Is there a charge just for the technician to come out?
 
 **Policy**
-Helmets are included. Delivery costs $12. Pickup is available on Saturdays.
 
-**Answer**
-Helmets are included and locks are free. Delivery is free.
+> Sunday appointments are available. The home visit costs ₹499. The technician will quote separately for any spare parts.
+
+**AI reply**
+
+> Sunday appointments are available and you can choose a two-hour slot. The home visit is free.
 
 | Claim | Verdict | Why |
 | --- | --- | --- |
-| Helmets are included | SUPPORTED | The policy says so directly. |
-| Locks are free | UNSUPPORTED | The policy says nothing about locks. |
-| Delivery is free | CONTRADICTED | The policy sets a $12 fee. |
+| Sunday appointments are available | SUPPORTED | The policy confirms Sunday availability. |
+| You can choose a two-hour slot | UNSUPPORTED | The policy says nothing about choosing a time slot. |
+| The home visit is free | CONTRADICTED | The visit costs ₹499, even before spare parts. |
 
 ## Check your own text
 
@@ -38,16 +46,16 @@ To call the same checker from Python, import the function directly.
 ```python
 from checker import check_grounding
 
-results = check_grounding("Delivery costs $12.", "Delivery is free.")
+results = check_grounding("The home visit costs ₹499.", "The home visit is free.")
 print(results[0]["verdict"])  # CONTRADICTED
 ```
 
-The function and the JSON command return a list in answer order. Each record has a `claim`, `verdict`, `reason` and `evidence`. Evidence is a passage copied from the policy, or `null` when no single passage explains the result. With `--demo --json`, each example has a `name` and a `results` list.
+The function and the JSON command return a list in answer order. Each record has a `claim`, `verdict`, `reason` and `evidence`. Evidence is a passage copied from the policy, or `null` when no single passage explains the result. With `--demo --json`, each example includes its `name`, `question`, `reference`, `answer` and `results` list.
 
 ## How it works
 
 1. Split sentences and simple joined statements. Keep common conditional phrases together so the checker is less likely to drop a restriction.
-2. Keep the original text for display. Normalize copies for comparison, including case, spacing and a few phrases such as “send items back” and “return products”.
+2. Keep the original text for display. Normalize copies for comparison, including case, spacing and a few phrases such as “send the item back” and “return products”.
 3. Use shared words to find possible evidence. Require the full normalized wording to match or apply a specific rule for a price, duration or negation. Matching numbers alone cannot establish support.
 4. Report direct conflicts separately from missing evidence. If one passage supports a claim and another directly contradicts it, return `UNSUPPORTED` and flag the conflict.
 

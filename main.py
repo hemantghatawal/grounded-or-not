@@ -8,8 +8,12 @@ from pathlib import Path
 from checker import check_grounding
 
 
-def report(name, results):
+def report(name, results, *, question=None, reference=None, answer=None):
     print(name)
+    if question:
+        print(f"Customer: {question}")
+        print(f"Policy: {reference}")
+        print(f"AI reply: {answer}")
     for row in results:
         print(f"\n[{row['verdict']}] {row['claim']}")
         print(f"  {row['reason']}")
@@ -45,7 +49,7 @@ def main():
         reports = []
         for case in cases:
             results = check_grounding(case["reference"], case["answer"])
-            reports.append({"name": case["name"], "results": results})
+            reports.append({**case, "results": results})
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
 
@@ -53,7 +57,7 @@ def main():
         print(json.dumps(reports if args.demo else reports[0]["results"], indent=2, ensure_ascii=False))
     else:
         for item in reports:
-            report(item["name"], item["results"])
+            report(**item)
 
 
 if __name__ == "__main__":

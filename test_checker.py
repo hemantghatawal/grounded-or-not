@@ -107,7 +107,19 @@ class CommandTests(unittest.TestCase):
     def test_demo_from_another_directory(self):
         proc = self.run_cli("--demo", "--json")
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual([r["name"] for r in json.loads(proc.stdout)], [c["name"] for c in CASES])
+        expected = [
+            {**case, "results": check_grounding(case["reference"], case["answer"])}
+            for case in CASES
+        ]
+        self.assertEqual(json.loads(proc.stdout), expected)
+
+    def test_demo_shows_customer_context(self):
+        proc = self.run_cli("--demo")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        for case in CASES:
+            self.assertIn(f"Customer: {case['question']}", proc.stdout)
+            self.assertIn(f"Policy: {case['reference']}", proc.stdout)
+            self.assertIn(f"AI reply: {case['answer']}", proc.stdout)
 
     def test_files_and_json(self):
         case = CASES[-1]
