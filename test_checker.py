@@ -9,6 +9,7 @@ from checker import check_grounding
 
 
 ROOT = Path(__file__).resolve().parent
+POLICY = (ROOT / "policy.txt").read_text(encoding="utf-8").strip()
 CASES = json.loads((ROOT / "examples.json").read_text(encoding="utf-8"))
 
 
@@ -22,15 +23,15 @@ class CheckerTests(unittest.TestCase):
         self.assertEqual(len(CASES), len(expected))
         for case, labels in zip(CASES, expected):
             with self.subTest(name=case["name"]):
-                results = check_grounding(case["reference"], case["answer"])
+                results = check_grounding(POLICY, case["answer"])
                 self.assertEqual([r["verdict"] for r in results], labels)
-                self.assertEqual(results, check_grounding(case["reference"], case["answer"]))
+                self.assertEqual(results, check_grounding(POLICY, case["answer"]))
                 for row in results:
                     self.assertTrue(row["reason"])
                     if row["verdict"] == "UNSUPPORTED":
                         self.assertIsNone(row["evidence"])
                     else:
-                        self.assertIn(row["evidence"], case["reference"])
+                        self.assertIn(row["evidence"], POLICY)
 
     def test_mixed_sentence(self):
         policy = "Returns are allowed within 30 days."
@@ -108,7 +109,7 @@ class CommandTests(unittest.TestCase):
         proc = self.run_cli("--demo", "--json")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         expected = [
-            {**case, "results": check_grounding(case["reference"], case["answer"])}
+            {**case, "reference": POLICY, "results": check_grounding(POLICY, case["answer"])}
             for case in CASES
         ]
         self.assertEqual(json.loads(proc.stdout), expected)
@@ -116,18 +117,33 @@ class CommandTests(unittest.TestCase):
     def test_demo_shows_customer_context(self):
         proc = self.run_cli("--demo")
         self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.count(f"Policy: {POLICY}"), 1)
         for case in CASES:
             self.assertIn(f"Customer: {case['question']}", proc.stdout)
-            self.assertIn(f"Policy: {case['reference']}", proc.stdout)
             self.assertIn(f"AI reply: {case['answer']}", proc.stdout)
 
-    def test_files_and_json(self):
-        case = CASES[-1]
-        for key in ("reference", "answer"):
-            (self.folder / key).write_text(case[key], encoding="utf-8")
-        proc = self.run_cli("--reference", "reference", "--answer", "answer", "--json")
+    def test_default_policy_and_override(self):
+        answer = "The home visit is free."
+        (self.folder / "answer.txt").write_text(answer, encoding="utf-8")
+        (self.folder / "custom.txt").write_text(answer, encoding="utf-8")
+
+        default = self.run_cli("--answer", "answer.txt", "--json")
+        self.assertEqual(default.returncode, 0, default.stderr)
+        self.assertEqual(json.loads(default.stdout), check_grounding(POLICY, answer))
+        self.assertEqual(json.loads(default.stdout)[0]["verdict"], "CONTRADICTED")
+
+        custom = self.run_cli("--reference", "custom.txt", "--answer", "answer.txt", "--json")
+        self.assertEqual(custom.returncode, 0, custom.stderr)
+        self.assertEqual(json.loads(custom.stdout)[0]["verdict"], "SUPPORTED")
+
+    def test_demo_uses_custom_policy(self):
+        policy = "The home visit is free."
+        (self.folder / "custom.txt").write_text(policy, encoding="utf-8")
+        proc = self.run_cli("--demo", "--reference", "custom.txt", "--json")
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(json.loads(proc.stdout), check_grounding(case["reference"], case["answer"]))
+        for case in json.loads(proc.stdout):
+            self.assertEqual(case["reference"], policy)
+            self.assertEqual(case["results"], check_grounding(policy, case["answer"]))
 
     def test_missing_file(self):
         proc = self.run_cli("--reference", "missing", "--answer", "answer")

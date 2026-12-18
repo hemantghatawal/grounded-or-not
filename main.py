@@ -7,13 +7,15 @@ from pathlib import Path
 
 from checker import check_grounding
 
+DEFAULT_POLICY = Path(__file__).resolve().with_name("policy.txt")
 
-def report(name, results, *, question=None, reference=None, answer=None):
-    print(name)
-    if question:
-        print(f"Customer: {question}")
-        print(f"Policy: {reference}")
-        print(f"AI reply: {answer}")
+
+def report(case):
+    print(case["name"])
+    if "question" in case:
+        print(f"Customer: {case['question']}")
+        print(f"AI reply: {case['answer']}")
+    results = case["results"]
     for row in results:
         print(f"\n[{row['verdict']}] {row['claim']}")
         print(f"  {row['reason']}")
@@ -26,38 +28,38 @@ def report(name, results, *, question=None, reference=None, answer=None):
 
 def main():
     parser = argparse.ArgumentParser(description="Check an answer against a policy.")
-    parser.add_argument("--demo", action="store_true", help="run the three bundled examples")
-    parser.add_argument("--reference", type=Path, help="UTF-8 policy file")
-    parser.add_argument("--answer", type=Path, help="UTF-8 answer file")
+    inputs = parser.add_mutually_exclusive_group(required=True)
+    inputs.add_argument("--demo", action="store_true", help="run the three bundled examples")
+    inputs.add_argument("--answer", type=Path, help="UTF-8 answer file")
+    parser.add_argument("--reference", type=Path, default=DEFAULT_POLICY,
+                        help="UTF-8 policy file (default: policy.txt beside main.py)")
     parser.add_argument("--json", action="store_true", help="write JSON instead of text")
     args = parser.parse_args()
-    if args.demo and (args.reference or args.answer):
-        parser.error("--demo cannot be combined with input files")
-    if not args.demo and not (args.reference and args.answer):
-        parser.error("use --demo or provide both --reference and --answer")
 
     try:
+        reference = args.reference.read_text(encoding="utf-8").strip()
         if args.demo:
             path = Path(__file__).with_name("examples.json")
             cases = json.loads(path.read_text(encoding="utf-8"))
         else:
             cases = [{
                 "name": "Answer check",
-                "reference": args.reference.read_text(encoding="utf-8"),
                 "answer": args.answer.read_text(encoding="utf-8"),
             }]
         reports = []
         for case in cases:
-            results = check_grounding(case["reference"], case["answer"])
-            reports.append({**case, "results": results})
+            results = check_grounding(reference, case["answer"])
+            reports.append({**case, "reference": reference, "results": results})
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
 
     if args.json:
         print(json.dumps(reports if args.demo else reports[0]["results"], indent=2, ensure_ascii=False))
     else:
+        if args.demo:
+            print(f"Policy: {reference}\n")
         for item in reports:
-            report(**item)
+            report(item)
 
 
 if __name__ == "__main__":

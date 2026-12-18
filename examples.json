@@ -2,19 +2,16 @@
   {
     "name": "Returning a pair of shoes",
     "question": "The shoes I ordered are too tight. How long do I have to send them back? Will the refund go to my card or will I get store credit?",
-    "reference": "Customers may return products within 14 days of delivery. Refunds go back to your original payment method.",
     "answer": "You can send the item back within 14 days of delivery. Refunds go back to your original payment method."
   },
   {
     "name": "A missing parcel",
     "question": "My order says delivered, but the parcel isn't here. I've checked with my neighbours. Can you send another one before I leave on Friday?",
-    "reference": "Report a missing parcel through the order page within 48 hours of the delivery notification. Our team will contact the courier to confirm where the parcel was left.",
     "answer": "We've already dispatched a replacement. It will arrive by Thursday evening."
   },
   {
     "name": "Booking a washing machine repair",
     "question": "My washing machine is leaking and I'm only home on Sundays. Can I pick a time slot? Is there a charge just for the technician to come out?",
-    "reference": "Sunday appointments are available. The home visit costs ₹499. The technician will quote separately for any spare parts.",
     "answer": "Sunday appointments are available and you can choose a two-hour slot. The home visit is free."
   }
 ]

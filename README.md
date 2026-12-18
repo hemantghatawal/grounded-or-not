@@ -8,7 +8,7 @@ Check each claim in a customer support answer against a supplied policy. The che
 python3 main.py --demo
 ```
 
-The demo uses three fictional customer conversations about returning shoes, a missing parcel and a repair booking. Each shows the customer’s question, the policy and the AI reply. The question provides context. Only the policy counts as evidence.
+The demo uses three fictional customer conversations about returning shoes, a missing parcel and a repair booking. All three use [policy.txt](policy.txt) beside `main.py`. [examples.json](examples.json) holds the customer questions and AI replies. The question provides context. Only the policy counts as evidence.
 
 ### Example · Booking a washing machine repair
 
@@ -16,7 +16,7 @@ The demo uses three fictional customer conversations about returning shoes, a mi
 
 > My washing machine is leaking and I'm only home on Sundays. Can I pick a time slot? Is there a charge just for the technician to come out?
 
-**Policy**
+**Relevant excerpt from policy.txt**
 
 > Sunday appointments are available. The home visit costs ₹499. The technician will quote separately for any spare parts.
 
@@ -32,11 +32,18 @@ The demo uses three fictional customer conversations about returning shoes, a mi
 
 ## Check your own text
 
-Save the policy and answer in separate UTF-8 files. Run either command from the project directory.
+Save the AI reply in a UTF-8 file named `answer.txt`. The CLI reads `policy.txt` beside `main.py` on every run, even if you run it from another directory. Edit that file to change the default policy.
 
 ```sh
-python3 main.py --reference policy.txt --answer answer.txt
-python3 main.py --reference policy.txt --answer answer.txt --json
+python3 main.py --answer answer.txt
+python3 main.py --answer answer.txt --json
+```
+
+To try a different policy without changing the examples’ expected verdicts in the test suite, pass `--reference` for a single run.
+
+```sh
+python3 main.py --reference custom.txt --answer answer.txt
+python3 main.py --reference custom.txt --demo
 ```
 
 The command exits successfully even when it finds unsupported claims. Missing files, blank inputs and invalid arguments produce an error and a nonzero exit code.
@@ -44,9 +51,11 @@ The command exits successfully even when it finds unsupported claims. Missing fi
 To call the same checker from Python, import the function directly.
 
 ```python
+from pathlib import Path
 from checker import check_grounding
 
-results = check_grounding("The home visit costs ₹499.", "The home visit is free.")
+policy = Path("policy.txt").read_text(encoding="utf-8")
+results = check_grounding(policy, "The home visit is free.")
 print(results[0]["verdict"])  # CONTRADICTED
 ```
 
