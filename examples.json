@@ -1,0 +1,17 @@
+[
+  {
+    "name": "A camera shop return",
+    "reference": "Customers can return products within 14 days. Return shipping costs ₹150.",
+    "answer": "You can send items back within 14 days. Return shipping costs ₹150."
+  },
+  {
+    "name": "Unlisted repair benefits",
+    "reference": "Repairs take 5 working days. We email a receipt after each repair.",
+    "answer": "Repairs include a free loaner. You get a 20% discount on accessories."
+  },
+  {
+    "name": "A bike rental with extra promises",
+    "reference": "Helmets are included. Delivery costs $12. Pickup is available on Saturdays.",
+    "answer": "Helmets are included and locks are free. Delivery is free."
+  }
+]

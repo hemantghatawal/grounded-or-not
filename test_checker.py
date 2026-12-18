@@ -1,0 +1,124 @@
+import json
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from checker import check_grounding
+
+
+ROOT = Path(__file__).resolve().parent
+CASES = json.loads((ROOT / "examples.json").read_text(encoding="utf-8"))
+
+
+class CheckerTests(unittest.TestCase):
+    def test_examples(self):
+        expected = [
+            ["SUPPORTED", "SUPPORTED"],
+            ["UNSUPPORTED", "UNSUPPORTED"],
+            ["SUPPORTED", "UNSUPPORTED", "CONTRADICTED"],
+        ]
+        self.assertEqual(len(CASES), len(expected))
+        for case, labels in zip(CASES, expected):
+            with self.subTest(name=case["name"]):
+                results = check_grounding(case["reference"], case["answer"])
+                self.assertEqual([r["verdict"] for r in results], labels)
+                self.assertEqual(results, check_grounding(case["reference"], case["answer"]))
+                for row in results:
+                    self.assertTrue(row["reason"])
+                    if row["verdict"] == "UNSUPPORTED":
+                        self.assertIsNone(row["evidence"])
+                    else:
+                        self.assertIn(row["evidence"], case["reference"])
+
+    def test_mixed_sentence(self):
+        policy = "Returns are allowed within 30 days."
+        answer = "Returns are allowed within 30 days and return shipping is free."
+        rows = check_grounding(policy, answer)
+        self.assertEqual([r["claim"] for r in rows],
+                         ["Returns are allowed within 30 days", "return shipping is free."])
+        self.assertEqual([r["verdict"] for r in rows], ["SUPPORTED", "UNSUPPORTED"])
+        self.assertEqual(rows[0]["evidence"], policy)
+
+    def test_verdicts(self):
+        cases = [
+            ("Products may be returned within 14 days.",
+             "You have 14 days to return your purchase.", "SUPPORTED"),
+            ("Returns are allowed.", "Returns aren't allowed.", "CONTRADICTED"),
+            ("Pickup is not available.", "Pickup is available.", "CONTRADICTED"),
+            ("Delivery costs $4.50.", "Delivery costs $4.5.", "SUPPORTED"),
+            ("Delivery costs $4.", "Delivery costs $5.", "CONTRADICTED"),
+            ("Delivery costs $4.", "Delivery costs £4.", "UNSUPPORTED"),
+            ("Repairs take exactly 5 days.", "Repairs take exactly 7 days.", "CONTRADICTED"),
+            ("Delivery is not exactly 7 days.", "Delivery is not exactly 8 days.", "UNSUPPORTED"),
+            ("Refunds are processed within 7 days.", "Refunds are processed within 3 days.", "UNSUPPORTED"),
+            ("Repairs take 3 business days.", "Repairs take 3 working days.", "SUPPORTED"),
+            ("Repairs take 3 working days.", "Repairs take 3 days.", "UNSUPPORTED"),
+            ("Repairs take 5 days. Delivery takes 7 days.", "Repairs take 7 days.", "CONTRADICTED"),
+            ("Delivery is free for members.", "Delivery is free.", "UNSUPPORTED"),
+            ("Pickup is available.", "Our office is in Delhi.", "UNSUPPORTED"),
+            ("Delivery costs $10. Delivery is free.", "Delivery is free.", "UNSUPPORTED"),
+        ]
+        for policy, answer, expected in cases:
+            with self.subTest(policy=policy, answer=answer):
+                row, = check_grounding(policy, answer)
+                self.assertEqual(row["verdict"], expected)
+
+    def test_lists_stay_together(self):
+        for text in ("We accept coats and boots.", "Coats and boots are refundable."):
+            with self.subTest(text=text):
+                row, = check_grounding(text, text)
+                self.assertEqual(row["claim"], text)
+
+    def test_evidence_is_the_relevant_original_passage(self):
+        policy = "Returns are allowed. Delivery costs ₹50. Pickup is free."
+        row, = check_grounding(policy, "Delivery is free.")
+        self.assertEqual(row["evidence"], "Delivery costs ₹50.")
+
+    def test_stronger_deadline_is_unverified_not_impossible(self):
+        policy = "Refunds are processed within 7 days."
+        row, = check_grounding(policy, "Refunds are processed within 3 days.")
+        self.assertEqual(row["verdict"], "UNSUPPORTED")
+        self.assertEqual(row["evidence"], policy)
+        self.assertIn("time limit", row["reason"])
+
+    def test_shared_condition_is_preserved(self):
+        policy = "If you are a member, delivery is free and returns are free."
+        row, = check_grounding(policy, "Returns are free.")
+        self.assertEqual(row["verdict"], "UNSUPPORTED")
+
+    def test_blank_input(self):
+        for args in [("", "answer"), ("reference", " \n")]:
+            with self.assertRaises(ValueError):
+                check_grounding(*args)
+
+
+class CommandTests(unittest.TestCase):
+    def run_cli(self, *args):
+        return subprocess.run([sys.executable, str(ROOT / "main.py"), *args],
+                              text=True, capture_output=True, cwd=self.folder)
+
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name)
+
+    def test_demo_from_another_directory(self):
+        proc = self.run_cli("--demo", "--json")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual([r["name"] for r in json.loads(proc.stdout)], [c["name"] for c in CASES])
+
+    def test_files_and_json(self):
+        case = CASES[-1]
+        for key in ("reference", "answer"):
+            (self.folder / key).write_text(case[key], encoding="utf-8")
+        proc = self.run_cli("--reference", "reference", "--answer", "answer", "--json")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(json.loads(proc.stdout), check_grounding(case["reference"], case["answer"]))
+
+    def test_missing_file(self):
+        proc = self.run_cli("--reference", "missing", "--answer", "answer")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("missing", proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
