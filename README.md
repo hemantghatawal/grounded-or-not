@@ -1,54 +1,69 @@
 # Grounded or Not
 
-Check each claim in a customer support answer against a supplied policy. The checker uses fixed rules, runs offline and needs only Python 3.9 or newer.
+Does a customer support reply promise something the policy never mentions? This tool checks each claim in the reply and explains what the policy says about it.
 
-## Run the three examples
+## Run the demo
+
+You need Python 3.9 or newer. The checker runs offline with no extra packages or API keys.
+
+1. Download the project from GitHub using **Code → Download ZIP** and unzip it. Skip this step if you already have the project.
+2. Open a terminal in the folder containing `main.py`.
+3. Run this command.
 
 ```sh
 python3 main.py --demo
 ```
 
-The demo uses three fictional customer conversations about returning shoes, a missing parcel and a repair booking. All three use [policy.txt](policy.txt) beside `main.py`. [examples.json](examples.json) holds the customer questions and AI replies. The question provides context. Only the policy counts as evidence.
+On Windows, use `py` in place of `python3` if needed.
 
-### Example · Booking a washing machine repair
+The demo checks [three sample replies](examples.json) about a shoe return, a missing parcel and a washing machine repair. It reads the rules from [policy.txt](policy.txt). The customer's question gives context. Only the policy counts as evidence.
 
-**Customer**
+## Read the results
 
-> My washing machine is leaking and I'm only home on Sundays. Can I pick a time slot? Is there a charge just for the technician to come out?
+In the repair example, a customer asks whether they can pick a time on Sunday and how much a home visit costs. The policy offers Sunday appointments and sets a ₹499 fee.
 
-**Relevant excerpt from policy.txt**
-
-> Sunday appointments are available. The home visit costs ₹499. The technician will quote separately for any spare parts.
-
-**AI reply**
-
-> Sunday appointments are available and you can choose a two-hour slot. The home visit is free.
-
-| Claim | Verdict | Why |
+| What the AI says | Verdict | Why |
 | --- | --- | --- |
-| Sunday appointments are available | SUPPORTED | The policy confirms Sunday availability. |
-| You can choose a two-hour slot | UNSUPPORTED | The policy says nothing about choosing a time slot. |
-| The home visit is free | CONTRADICTED | The visit costs ₹499, even before spare parts. |
+| Sunday appointments are available. | **SUPPORTED** | The policy confirms this. |
+| You can choose a two-hour slot. | **UNSUPPORTED** | The policy doesn't say whether you can choose a slot. |
+| The home visit is free. | **CONTRADICTED** | The policy says the visit costs ₹499. |
 
-## Check your own text
+## Try your own reply
 
-Save the AI reply in a UTF-8 file named `answer.txt`. The CLI reads `policy.txt` beside `main.py` on every run, even if you run it from another directory. Edit that file to change the default policy.
+Create a plain text file called `answer.txt` beside `main.py`. Paste the reply you want to check into it and save it. For a quick test, try this reply.
+
+> The home visit is free.
 
 ```sh
 python3 main.py --answer answer.txt
-python3 main.py --answer answer.txt --json
 ```
 
-To try a different policy without changing the examples’ expected verdicts in the test suite, pass `--reference` for a single run.
+You should see **CONTRADICTED** and the line from the policy that gives the price. Change the reply to “The home visit costs ₹499.” and run the command again. You should now see **SUPPORTED**.
+
+The checker reads `policy.txt` every time it runs. To try your own policy without changing the sample file, save it as `custom.txt` and run this command.
 
 ```sh
 python3 main.py --reference custom.txt --answer answer.txt
-python3 main.py --reference custom.txt --demo
 ```
 
-The command exits successfully even when it finds unsupported claims. Missing files, blank inputs and invalid arguments produce an error and a nonzero exit code.
+## Run the automated tests
 
-To call the same checker from Python, import the function directly.
+```sh
+python3 -m unittest -v
+```
+
+Look for **OK** at the end. The tests check all three examples, changed prices, missing evidence and more. Some tests expect the original `policy.txt`, so editing it can change their results.
+
+## How it works and where it can go wrong
+
+The checker splits a reply into claims, finds policy lines with shared words and compares the wording, numbers, units and words like “not”. It recognizes a few common phrases, such as “send back” and “return”.
+
+It can miss a valid rewording. For example, it may mark “We cover postage” as unsupported when the policy says “Shipping is free.” I'd improve this by testing pairs of similar replies where one keeps the policy's meaning and the other changes a fee or condition.
+
+<details>
+<summary>Use the checker from Python or get JSON output</summary>
+
+Run this from the project folder.
 
 ```python
 from pathlib import Path
@@ -59,29 +74,6 @@ results = check_grounding(policy, "The home visit is free.")
 print(results[0]["verdict"])  # CONTRADICTED
 ```
 
-The function and the JSON command return a list in answer order. Each record has a `claim`, `verdict`, `reason` and `evidence`. Evidence is a passage copied from the policy, or `null` when no single passage explains the result. With `--demo --json`, each example includes its `name`, `question`, `reference`, `answer` and `results` list.
+For JSON output, run `python3 main.py --answer answer.txt --json`. Each result includes the claim, verdict, reason and any matching policy text.
 
-## How it works
-
-1. Split sentences and simple joined statements. Keep common conditional phrases together so the checker is less likely to drop a restriction.
-2. Keep the original text for display. Normalize copies for comparison, including case, spacing and a few phrases such as “send the item back” and “return products”.
-3. Use shared words to find possible evidence. Require the full normalized wording to match or apply a specific rule for a price, duration or negation. Matching numbers alone cannot establish support.
-4. Report direct conflicts separately from missing evidence. If one passage supports a claim and another directly contradicts it, return `UNSUPPORTED` and flag the conflict.
-
-A refund promised **within seven days** could arrive in three days. The policy does not guarantee three days, so the checker marks that stronger promise `UNSUPPORTED`. Two different **fixed** fees for the same service and currency directly contradict each other.
-
-## Run the tests
-
-```sh
-python3 -m unittest -v
-```
-
-The tests use the same three examples as the demo, with expected verdicts kept in the test file. They also check joined claims, negation, mismatched numbers and units, conditional benefits, conflicting passages, repeatability, JSON output and invalid inputs.
-
-## Where it gets things wrong
-
-These rules target short English policy statements. A valid paraphrase like “We cover postage” may fail to match “Shipping is free.” A sentence with a shared subject like “We accept returns and pay for postage” may stay in one piece. Abbreviations, nested exceptions and facts spread across sentences can also confuse the checker. It cannot tell whether the supplied policy is current.
-
-The checker treats unfamiliar wording as unsupported, so a reviewer should read the reason before treating a flag as an error in the answer.
-
-**One improvement** would be to collect human-labelled paraphrases alongside almost identical claims that change a condition or price. Before adding a new phrase rule, measure how many valid claims it recovers and how many unsupported claims it mistakenly approves.
+</details>
