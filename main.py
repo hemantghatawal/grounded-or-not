@@ -19,7 +19,7 @@ def report(case):
     for row in results:
         print(f"\n[{row['verdict']}] {row['claim']}")
         print(f"  {row['reason']}")
-        if row["evidence"]:
+        if row["evidence"] and row["verdict"] != "MISSING":
             print(f"  Policy: {row['evidence']}")
     counts = Counter(row["verdict"] for row in results)
     print("\n" + " · ".join(f"{count} {label.lower()}" for label, count in counts.items()))
@@ -33,8 +33,12 @@ def main():
     inputs.add_argument("--answer", type=Path, help="UTF-8 answer file")
     parser.add_argument("--reference", type=Path, default=DEFAULT_POLICY,
                         help="UTF-8 policy file (default: policy.txt beside main.py)")
+    parser.add_argument("--require", action="append", metavar="FACT",
+                        help="policy fact the reply should include (repeat for more facts)")
     parser.add_argument("--json", action="store_true", help="write JSON instead of text")
     args = parser.parse_args()
+    if args.demo and args.require:
+        parser.error("use --require with --answer; each demo has its own checklist")
 
     try:
         reference = args.reference.read_text(encoding="utf-8").strip()
@@ -48,8 +52,12 @@ def main():
             }]
         reports = []
         for case in cases:
-            results = check_grounding(reference, case["answer"])
-            reports.append({**case, "reference": reference, "results": results})
+            required = args.require or []
+            if args.demo:
+                # A different policy may not contain the demo's checklist facts.
+                required = [fact for fact in case.get("required", []) if fact in reference]
+            results = check_grounding(reference, case["answer"], required=required)
+            reports.append({**case, "required": required, "reference": reference, "results": results})
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
 

@@ -46,6 +46,20 @@ The checker reads `policy.txt` every time it runs. To try your own policy withou
 python3 main.py --reference custom.txt --answer answer.txt
 ```
 
+## Check for missing facts
+
+An answer can be accurate but incomplete. In the missing parcel demo, the reply leaves out the 48-hour reporting deadline. The checker flags that omission as **MISSING**.
+
+For your own reply, use `--require` to pick a fact from the policy. For example, if `answer.txt` says “Sunday appointments are available.”, try this command.
+
+```sh
+python3 main.py --answer answer.txt --require "The home visit costs ₹499."
+```
+
+You'll see **SUPPORTED** for Sunday appointments and **MISSING** for the fee. If the reply says the visit is free, you'll see **CONTRADICTED** for that claim instead.
+
+Repeat `--require` for each fact you need. The checker verifies each fact against the policy first. Without a checklist, it only checks what the reply says. The demo has its own checklist in `examples.json`.
+
 ## Run the automated tests
 
 ```sh
@@ -56,9 +70,9 @@ Look for **OK** at the end. The tests check all three examples, changed prices, 
 
 ## How it works and where it can go wrong
 
-The checker splits a reply into claims, finds policy lines with shared words and compares the wording, numbers, units and words like “not”. It recognizes a few common phrases, such as “send back” and “return”.
+The checker splits a reply into claims, finds policy lines with shared words and compares the wording, numbers, units and words like “not”. It can split “We accept returns and cover postage” into “We accept returns” and “We cover postage”.
 
-It can miss a valid rewording. For example, it may mark “We cover postage” as unsupported when the policy says “Shipping is free.” I'd improve this by testing pairs of similar replies where one keeps the policy's meaning and the other changes a fee or condition.
+It can miss a valid rewording. For example, it may mark “We cover postage” as unsupported when the policy says “Shipping is free.” This can also cause a false **MISSING** flag. I'd improve this by testing pairs of similar replies where one keeps the policy's meaning and the other changes a fee or condition.
 
 <details>
 <summary>Use the checker from Python or get JSON output</summary>
@@ -70,8 +84,9 @@ from pathlib import Path
 from checker import check_grounding
 
 policy = Path("policy.txt").read_text(encoding="utf-8")
-results = check_grounding(policy, "The home visit is free.")
-print(results[0]["verdict"])  # CONTRADICTED
+results = check_grounding(policy, "Sunday appointments are available.",
+                          required=["The home visit costs ₹499."])
+print([row["verdict"] for row in results])  # ['SUPPORTED', 'MISSING']
 ```
 
 For JSON output, run `python3 main.py --answer answer.txt --json`. Each result includes the claim, verdict, reason and any matching policy text.

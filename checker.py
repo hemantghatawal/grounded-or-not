@@ -4,31 +4,40 @@ import re
 from decimal import Decimal
 
 
-# Keep a list like "bags and shoes" together. Only split before a new subject
-# and a recognizable verb. Keep conditionals intact rather than losing scope.
-JOIN = re.compile(r",?\s+(?:and|but|plus)\s+", re.I)
+# Keep lists like "bags and shoes" together and preserve conditional clauses.
+JOIN = re.compile(r"(,?\s+(?:and|but|plus)\s+)", re.I)
+SHARED = re.compile(
+    r"^(we|you|they|customers) (?:accept|cover|offer|provide|pay|charge|allow|include|send|issue) ", re.I
+)
 PREDICATE = re.compile(
     r"\S+\s+(?:is|are|can|may|must|will|has|have|costs?|takes?|gets?|offers?|"
-    r"accepts?|receives?|includes?|ships?|applies|apply|needs?|provides?)\b", re.I
+    r"accepts?|receives?|includes?|ships?|applies|apply|needs?|provides?|covers?|charges?)\b", re.I
 )
 
 
 def _clauses(text):
+    """Yield a standalone claim and its source quote, which may differ."""
     for sentence in re.split(r"(?<=[.!?])\s+|[;\n]+", text):
         sentence = re.sub(r"^\s*[-*•]\s+", "", sentence).strip()
         if not sentence:
             continue
-        if re.search(r"\b(if|unless|except|when|provided that|only)\b", sentence, re.I):
-            yield sentence
+        if re.search(r"\b(if|unless|except|when|provided that|only|for members)\b", sentence, re.I):
+            yield sentence, sentence
             continue
-        start = 0
-        for join in JOIN.finditer(sentence):
-            left = sentence[start:join.start()]
-            right = sentence[join.end():]
-            if PREDICATE.search(left) and PREDICATE.search(right):
-                yield left
-                start = join.end()
-        yield sentence[start:]
+        parts = JOIN.split(sentence)
+        current = parts[0]
+        for boundary, right in zip(parts[1::2], parts[2::2]):
+            subject = SHARED.match(current)
+            if subject and SHARED.match(f"{subject[1]} {right}"):
+                next_claim = f"{subject[1]} {right}"
+            elif PREDICATE.search(current) and PREDICATE.search(right):
+                next_claim = right
+            else:
+                current += boundary + right
+                continue
+            yield current, sentence
+            current = next_claim
+        yield current, sentence
 
 
 def _normalize(text):
@@ -48,6 +57,8 @@ def _normalize(text):
                   r"returns are \1allowed", text)
     text = re.sub(r"^returns are (not )?(?:accepted|permitted)\b",
                   r"returns are \1allowed", text)
+    text = re.sub(r"^(?:the technician charges|we charge) ([₹$€£]\s*\d+(?:\.\d+)?) for (?:a|the) (.+)$",
+                  r"the \2 costs \1", text)
     return re.sub(r"([₹$€£])\s+", r"\1", text)
 
 
@@ -120,15 +131,41 @@ def _verify(passages, claim):
     return "UNSUPPORTED", "No policy passage verifies the full claim under these rules.", None
 
 
-def check_grounding(reference: str, answer: str) -> list[dict]:
-    """Return one record per detected claim in answer order. Reject empty input."""
-    passages = [(part, _normalize(part)) for part in _clauses(reference)]
+def check_grounding(reference: str, answer: str, *, required=()) -> list[dict]:
+    """Check answer claims, then flag omitted facts selected from the policy."""
+    passages = [(quote, _normalize(part)) for part, quote in _clauses(reference)]
     if not passages:
         raise ValueError("The reference must contain text.")
     results = []
-    for claim in _clauses(answer):
+    claims = list(_clauses(answer))
+    for claim, _ in claims:
         verdict, reason, evidence = _verify(passages, claim)
         results.append(dict(claim=claim, verdict=verdict, reason=reason, evidence=evidence))
     if not results:
         raise ValueError("The answer must contain text.")
+
+    if not required:
+        return results
+
+    # A direct contradiction already has its own verdict. Avoid counting it
+    # twice by checking which facts the reply addressed in either direction.
+    if isinstance(required, str):
+        required = [required]
+    replies = [_normalize(part) for part, _ in claims]
+    seen = set()
+    for fact in required:
+        verdict, _, evidence = _verify(passages, fact)
+        if verdict != "SUPPORTED":
+            raise ValueError(f"Required fact must be supported by the policy: {fact}")
+        normalized = _normalize(fact)
+        if normalized in seen:
+            continue
+        seen.add(normalized)
+        for reply in replies:
+            match = _compare(normalized, reply)
+            if match and match[0] in ("SUPPORTED", "CONTRADICTED"):
+                break
+        else:
+            results.append(dict(claim=fact, verdict="MISSING", evidence=evidence,
+                                reason="The reply omits this required policy fact."))
     return results

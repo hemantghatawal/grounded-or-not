@@ -17,15 +17,16 @@ class CheckerTests(unittest.TestCase):
     def test_examples(self):
         expected = [
             ["SUPPORTED", "SUPPORTED"],
-            ["UNSUPPORTED", "UNSUPPORTED"],
+            ["UNSUPPORTED", "UNSUPPORTED", "MISSING"],
             ["SUPPORTED", "UNSUPPORTED", "CONTRADICTED"],
         ]
         self.assertEqual(len(CASES), len(expected))
         for case, labels in zip(CASES, expected):
             with self.subTest(name=case["name"]):
-                results = check_grounding(POLICY, case["answer"])
+                required = case.get("required", [])
+                results = check_grounding(POLICY, case["answer"], required=required)
                 self.assertEqual([r["verdict"] for r in results], labels)
-                self.assertEqual(results, check_grounding(POLICY, case["answer"]))
+                self.assertEqual(results, check_grounding(POLICY, case["answer"], required=required))
                 for row in results:
                     self.assertTrue(row["reason"])
                     if row["verdict"] == "UNSUPPORTED":
@@ -41,6 +42,49 @@ class CheckerTests(unittest.TestCase):
                          ["Returns are allowed within 30 days", "return shipping is free."])
         self.assertEqual([r["verdict"] for r in rows], ["SUPPORTED", "UNSUPPORTED"])
         self.assertEqual(rows[0]["evidence"], policy)
+
+    def test_shared_subject(self):
+        answer = "We accept returns and cover postage."
+        rows = check_grounding("We accept returns.", answer)
+        self.assertEqual([(r["claim"], r["verdict"]) for r in rows], [
+            ("We accept returns", "SUPPORTED"), ("We cover postage.", "UNSUPPORTED")
+        ])
+        row, = check_grounding(answer, "We cover postage.")
+        self.assertEqual(row["verdict"], "SUPPORTED")
+        self.assertEqual(row["evidence"], answer)
+
+    def test_home_visit_paraphrase_preserves_fee_and_service(self):
+        policy = "The home visit costs ₹499."
+        for fee, service, expected in [
+            ("₹499", "home visit", "SUPPORTED"),
+            ("₹599", "home visit", "CONTRADICTED"),
+            ("₹499", "repair", "UNSUPPORTED"),
+            ("₹499", "home visit on weekdays", "UNSUPPORTED"),
+        ]:
+            with self.subTest(fee=fee, service=service):
+                reply = f"The technician charges {fee} for a {service}."
+                row, = check_grounding(policy, reply)
+                self.assertEqual(row["verdict"], expected)
+
+    def test_only_requested_and_absent_facts_are_missing(self):
+        fee = "The home visit costs ₹499."
+        fact = "Sunday appointments are available."
+        policy = f"{fee} {fact} Spare parts cost extra."
+        reply = "The technician charges ₹499 for a home visit."
+        rows = check_grounding(policy, reply, required=[fee, fact, fact])
+        self.assertEqual([r["verdict"] for r in rows], ["SUPPORTED", "MISSING"])
+        self.assertEqual(rows[1]["claim"], fact)
+        self.assertEqual(rows[1]["evidence"], fact)
+        self.assertEqual(check_grounding(policy, reply), rows[:1])
+
+    def test_contradicted_fact_is_not_also_missing(self):
+        fee = "The home visit costs ₹499."
+        row, = check_grounding(fee, "The home visit is free.", required=fee)
+        self.assertEqual(row["verdict"], "CONTRADICTED")
+
+    def test_required_fact_must_be_in_policy(self):
+        with self.assertRaisesRegex(ValueError, "Required fact"):
+            check_grounding("We accept returns.", "We accept returns.", required=["We cover postage."])
 
     def test_verdicts(self):
         cases = [
@@ -108,16 +152,19 @@ class CommandTests(unittest.TestCase):
     def test_demo_from_another_directory(self):
         proc = self.run_cli("--demo", "--json")
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        expected = [
-            {**case, "reference": POLICY, "results": check_grounding(POLICY, case["answer"])}
-            for case in CASES
-        ]
-        self.assertEqual(json.loads(proc.stdout), expected)
+        reports = json.loads(proc.stdout)
+        self.assertEqual(len(reports), len(CASES))
+        for case, report in zip(CASES, reports):
+            required = case.get("required", [])
+            self.assertEqual(report["reference"], POLICY)
+            self.assertEqual(report["required"], required)
+            self.assertEqual(report["results"], check_grounding(POLICY, case["answer"], required=required))
 
     def test_demo_shows_customer_context(self):
         proc = self.run_cli("--demo")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(proc.stdout.count(f"Policy: {POLICY}"), 1)
+        self.assertIn("[MISSING] Report a missing parcel", proc.stdout)
         for case in CASES:
             self.assertIn(f"Customer: {case['question']}", proc.stdout)
             self.assertIn(f"AI reply: {case['answer']}", proc.stdout)
@@ -144,6 +191,15 @@ class CommandTests(unittest.TestCase):
         for case in json.loads(proc.stdout):
             self.assertEqual(case["reference"], policy)
             self.assertEqual(case["results"], check_grounding(policy, case["answer"]))
+
+    def test_required_facts_in_json(self):
+        (self.folder / "reply.txt").write_text("Sunday appointments are available.", encoding="utf-8")
+        proc = self.run_cli("--answer", "reply.txt", "--require", "Sunday appointments are available.",
+                            "--require", "The home visit costs ₹499.", "--json")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        rows = json.loads(proc.stdout)
+        self.assertEqual([r["verdict"] for r in rows], ["SUPPORTED", "MISSING"])
+        self.assertEqual(rows[1]["claim"], "The home visit costs ₹499.")
 
     def test_missing_file(self):
         proc = self.run_cli("--reference", "missing", "--answer", "answer")

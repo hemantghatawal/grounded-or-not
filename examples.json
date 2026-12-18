@@ -6,6 +6,9 @@
   },
   {
     "name": "A missing parcel",
+    "required": [
+      "Report a missing parcel through the order page within 48 hours of the delivery notification."
+    ],
     "question": "My order says delivered, but the parcel isn't here. I've checked with my neighbours. Can you send another one before I leave on Friday?",
     "answer": "We've already dispatched a replacement. It will arrive by Thursday evening."
   },
